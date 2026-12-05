@@ -44,8 +44,8 @@ android {
         applicationId = "com.gustavo.inazuma"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = 3
+        versionName = "0.3"
     }
 
     buildTypes {
@@ -78,12 +78,19 @@ cat > app/src/main/AndroidManifest.xml <<'EOF_FILE'
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".GameActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
     </application>
 </manifest>
 EOF_FILE
@@ -99,7 +106,14 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.view.Gravity
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -461,12 +475,25 @@ object Extractor {
 // Tela
 // ---------------------------------------------------------------------------
 
+private fun Activity.goImmersive() {
+    @Suppress("DEPRECATION")
+    window.decorView.systemUiVisibility = (
+        View.SYSTEM_UI_FLAG_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        )
+}
+
 class MainActivity : Activity() {
 
     private val reqGame = 1001
     private val reqSave = 1002
     private val reqSaveElf = 1003
     private val prefs by lazy { getSharedPreferences("inazuma", MODE_PRIVATE) }
+
+    private val gold = Color.parseColor("#FFB300")
+    private val bg = Color.parseColor("#0B1220")
 
     private lateinit var gameStatus: TextView
     private lateinit var playButton: Button
@@ -475,99 +502,133 @@ class MainActivity : Activity() {
     private lateinit var logView: TextView
     private lateinit var logScroll: ScrollView
     private var gameUri: Uri? = null
+    private var gameName: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        goImmersive()
 
-        val root = LinearLayout(this).apply {
+        val root = FrameLayout(this).apply { setBackgroundColor(bg) }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+
+        // ---------- barra lateral ----------
+        val side = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setBackgroundColor(Color.parseColor("#0B1220"))
-            setPadding(dp(24), dp(32), dp(24), dp(16))
+            setPadding(dp(20), dp(20), dp(20), dp(20))
         }
-
-        val title = TextView(this).apply {
-            text = "INAZUMA ELEVEN"
-            setTextColor(Color.parseColor("#FFB300"))
-            textSize = 28f
+        side.addView(TextView(this).apply {
+            text = "INAZUMA\nELEVEN"
+            setTextColor(gold)
+            textSize = 26f
             typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-        }
-        val subtitle = TextView(this).apply {
+        })
+        side.addView(TextView(this).apply {
             text = "GO STRIKERS 2013"
             setTextColor(Color.WHITE)
-            textSize = 18f
-            gravity = Gravity.CENTER
-        }
-
-        gameStatus = TextView(this).apply {
-            text = "Nenhum jogo selecionado"
-            setTextColor(Color.parseColor("#B0BEC5"))
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(16), 0, dp(8))
-        }
+            textSize = 13f
+            setPadding(0, dp(4), 0, dp(16))
+        })
 
         val pickButton = makeButton("ESCOLHER JOGO", "#1E88E5").apply {
             setOnClickListener { pickGame() }
         }
+        side.addView(pickButton, LinearLayout.LayoutParams(-1, dp(46)))
 
+        side.addView(TextView(this).apply {
+            text = "FERRAMENTAS"
+            setTextColor(Color.parseColor("#78909C"))
+            textSize = 11f
+            setPadding(0, dp(20), 0, dp(4))
+        })
         extractButton = makeButton("EXTRAIR main.dol", "#43A047").apply {
-            isEnabled = false
-            alpha = 0.4f
             setOnClickListener { chooseSaveLocation(reqSave, "inazuma_sistema.zip") }
         }
-
         elfButton = makeButton("EXTRAIR .elf e .dlf", "#8E24AA").apply {
-            isEnabled = false
-            alpha = 0.4f
             setOnClickListener { chooseSaveLocation(reqSaveElf, "inazuma_elf.zip") }
         }
+        val toolLp = { LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(8) } }
+        side.addView(extractButton, toolLp())
+        side.addView(elfButton, toolLp())
 
-        playButton = makeButton("JOGAR", "#FFB300").apply {
-            isEnabled = false
-            alpha = 0.4f
-            setOnClickListener {
-                Toast.makeText(
-                    this@MainActivity,
-                    "Motor nativo ainda não implementado",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
+        val sideScroll = ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#070C16"))
+            addView(side)
         }
+        row.addView(sideScroll, LinearLayout.LayoutParams(dp(250), -1))
+
+        // linha dourada
+        row.addView(View(this).apply { setBackgroundColor(gold) }, LinearLayout.LayoutParams(dp(3), -1))
+
+        // ---------- área principal ----------
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(20), dp(24), dp(20))
+        }
+        content.addView(TextView(this).apply {
+            text = "JOGO"
+            setTextColor(Color.parseColor("#78909C"))
+            textSize = 11f
+        })
+        gameStatus = TextView(this).apply {
+            text = "Nenhum jogo selecionado"
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(4), 0, dp(12))
+        }
+        content.addView(gameStatus)
 
         logView = TextView(this).apply {
             setTextColor(Color.parseColor("#90CAF9"))
             typeface = Typeface.MONOSPACE
-            textSize = 12f
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            textSize = 11f
+            setPadding(dp(10), dp(8), dp(10), dp(8))
         }
         logScroll = ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#111A2E"))
             addView(logView)
         }
-
-        val lp = { LinearLayout.LayoutParams(dp(260), dp(52)).apply { topMargin = dp(10) } }
-
-        root.addView(title)
-        root.addView(subtitle)
-        root.addView(gameStatus)
-        root.addView(pickButton, lp())
-        root.addView(extractButton, lp())
-        root.addView(elfButton, lp())
-        root.addView(playButton, lp())
-        root.addView(
+        content.addView(
             logScroll,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
-            ).apply { topMargin = dp(16) }
+            LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(84) }
         )
+        row.addView(content, LinearLayout.LayoutParams(0, -1, 1f))
+        root.addView(row, FrameLayout.LayoutParams(-1, -1))
+
+        // ---------- JOGAR grande no canto ----------
+        playButton = makeButton("JOGAR", "#FFB300").apply {
+            textSize = 22f
+            setOnClickListener { startGame() }
+        }
+        root.addView(
+            playButton,
+            FrameLayout.LayoutParams(dp(220), dp(64), Gravity.BOTTOM or Gravity.END).apply {
+                setMargins(0, 0, dp(28), dp(20))
+            }
+        )
+
         setContentView(root)
+        setButtonsEnabled(false)
+        setPlayEnabled(false)
 
         prefs.getString("game_uri", null)?.let { saved ->
             val uri = Uri.parse(saved)
             if (canRead(uri)) setGame(uri)
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) goImmersive()
+    }
+
+    private fun startGame() {
+        val uri = gameUri ?: return
+        startActivity(
+            Intent(this, GameActivity::class.java)
+                .putExtra("game_uri", uri.toString())
+                .putExtra("game_name", gameName)
+        )
     }
 
     private fun pickGame() {
@@ -643,13 +704,6 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun setButtonsEnabled(on: Boolean) {
-        for (b in listOf(extractButton, elfButton)) {
-            b.isEnabled = on
-            b.alpha = if (on) 1f else 0.4f
-        }
-    }
-
     private fun log(msg: String) {
         runOnUiThread {
             logView.append(msg + "\n")
@@ -657,12 +711,25 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun setButtonsEnabled(on: Boolean) {
+        val enable = on && gameUri != null
+        for (b in listOf(extractButton, elfButton)) {
+            b.isEnabled = enable
+            b.alpha = if (enable) 1f else 0.4f
+        }
+    }
+
+    private fun setPlayEnabled(on: Boolean) {
+        playButton.isEnabled = on
+        playButton.alpha = if (on) 1f else 0.4f
+    }
+
     private fun setGame(uri: Uri) {
         gameUri = uri
-        gameStatus.text = "Jogo: " + displayName(uri)
-        playButton.isEnabled = true
-        playButton.alpha = 1f
+        gameName = displayName(uri)
+        gameStatus.text = gameName
         setButtonsEnabled(true)
+        setPlayEnabled(true)
     }
 
     private fun canRead(uri: Uri): Boolean = try {
@@ -690,6 +757,60 @@ class MainActivity : Activity() {
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+}
+
+// ---------------------------------------------------------------------------
+// Tela do jogo (por enquanto só mostra o status do motor nativo)
+// ---------------------------------------------------------------------------
+
+class StatusView(ctx: Context, private val lines: List<String>, private val onTap: () -> Unit) :
+    View(ctx) {
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawColor(Color.BLACK)
+        val d = resources.displayMetrics.density
+        var y = height / 2f - (lines.size * 14 * d)
+        for ((i, line) in lines.withIndex()) {
+            paint.color = if (i == 0) Color.parseColor("#FFB300") else Color.WHITE
+            paint.textSize = (if (i == 0) 24f else 15f) * d
+            paint.isFakeBoldText = i == 0
+            paint.textAlign = Paint.Align.CENTER
+            canvas.drawText(line, width / 2f, y, paint)
+            y += 30 * d
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.action == MotionEvent.ACTION_UP) onTap()
+        return true
+    }
+}
+
+class GameActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        goImmersive()
+        val name = intent.getStringExtra("game_name") ?: "jogo"
+        setContentView(
+            StatusView(
+                this,
+                listOf(
+                    "MOTOR NATIVO AINDA NÃO CONECTADO",
+                    "Jogo: $name",
+                    "O código traduzido (13.742 funções) será ligado aqui.",
+                    "Toque na tela para voltar"
+                )
+            ) { finish() }
+        )
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) goImmersive()
+    }
 }
 EOF_FILE
 # FIM
