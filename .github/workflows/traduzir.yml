@@ -6,6 +6,7 @@ on:
 jobs:
   traduzir:
     runs-on: ubuntu-latest
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
 
@@ -36,13 +37,39 @@ jobs:
           T=wc/translator/src/Translator.Cli/bin/Release/net8.0/Translator.Cli.dll
           dotnet $T translate-recursive 0x80004050 --project projects/inazuma/inazuma.yml
           dotnet $T generate-data-init --project projects/inazuma/inazuma.yml
-          echo "Arquivos com instrucoes nao suportadas:"
-          grep -rl "unsupported" build/inazuma/functions | wc -l
           echo "Funcoes geradas:"
           ls build/inazuma/functions | wc -l
 
+      - name: Compilar para Android ARM64
+        run: |
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          CXX="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang++"
+          "$CXX" --version
+          mkdir -p obj
+          : > falhas.txt
+          START=$(date +%s)
+          ls build/inazuma/functions | xargs -P "$(nproc)" -I{} sh -c \
+            "\"$CXX\" -std=c++20 -O1 -c -I wc/runtime/include build/inazuma/functions/{} -o obj/{}.o 2> obj/{}.err || echo {} >> falhas.txt"
+          END=$(date +%s)
+          TOTAL=$(ls build/inazuma/functions | wc -l)
+          OK=$(ls obj/*.o 2>/dev/null | wc -l)
+          FAIL=$(wc -l < falhas.txt)
+          cat obj/*.err 2>/dev/null | grep "error" | sed 's/.*error: //' | sort | uniq -c | sort -rn | head -30 > erros.txt || true
+          {
+            echo "Total: $TOTAL"
+            echo "Compilaram: $OK"
+            echo "Falharam: $FAIL"
+            echo "Tempo (s): $((END-START))"
+          } | tee relatorio.txt
+          echo "---- erros mais comuns ----"
+          cat erros.txt
+
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: inazuma-cpp-traduzido
-          path: build/inazuma
-          retention-days: 3
+          name: relatorio-android
+          path: |
+            relatorio.txt
+            erros.txt
+            falhas.txt
+          retention-days: 7
