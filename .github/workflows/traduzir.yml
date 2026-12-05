@@ -1,0 +1,48 @@
+name: Traduzir jogo
+
+on:
+  workflow_dispatch:
+
+jobs:
+  traduzir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Baixar tradutor (WiiCompiled)
+        run: git clone --depth 1 https://github.com/patchzyy/Wiicompiled.git wc
+
+      - name: Compilar tradutor
+        run: >
+          dotnet build wc/translator/src/Translator.Cli/Translator.Cli.csproj
+          -c Release -p:UseAppHost=false -p:TreatWarningsAsErrors=false
+
+      - name: Preparar projeto
+        run: |
+          test -f main.dol || { echo "ERRO: main.dol nao esta na raiz do repositorio"; exit 1; }
+          test -f inazuma_recomp_setup.zip || { echo "ERRO: inazuma_recomp_setup.zip nao esta na raiz do repositorio"; exit 1; }
+          mkdir -p projects/inazuma inazuma tmpz
+          unzip -o inazuma_recomp_setup.zip -d tmpz
+          cp tmpz/inazuma.yml projects/inazuma/inazuma.yml
+          cp tmpz/MAP.txt inazuma/MAP.txt
+          cp main.dol inazuma/main.dol
+
+      - name: Traduzir main.dol
+        run: |
+          T=wc/translator/src/Translator.Cli/bin/Release/net8.0/Translator.Cli.dll
+          dotnet $T translate-recursive 0x80004050 --project projects/inazuma/inazuma.yml
+          dotnet $T generate-data-init --project projects/inazuma/inazuma.yml
+          echo "Arquivos com instrucoes nao suportadas:"
+          grep -rl "unsupported" build/inazuma/functions | wc -l
+          echo "Funcoes geradas:"
+          ls build/inazuma/functions | wc -l
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inazuma-cpp-traduzido
+          path: build/inazuma
+          retention-days: 3
