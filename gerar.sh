@@ -336,6 +336,84 @@ object Extractor {
         }
     }
 
+    // Extrai arquivos específicos do disco (pelo nome, ignorando maiúsculas/minúsculas).
+    fun runFiles(
+        rvz: RvzReader,
+        zip: ZipOutputStream,
+        wanted: List<String>,
+        log: (String) -> Unit
+    ) {
+        val discId = String(rvz.discHead, 0, 6, Charsets.ISO_8859_1)
+        var part: RvzReader.Partition? = null
+        for (p in rvz.partitions) {
+            val id = String(rvz.readData(p, 0, 6), Charsets.ISO_8859_1)
+            if (id == discId && part == null) part = p
+        }
+        if (part == null) throw IOException("não achei a partição do jogo (ID $discId)")
+
+        val boot = rvz.readData(part, 0, 0x440)
+        val fstOff = u32(boot, 0x424) shl 2
+        val fstSize = u32(boot, 0x428) shl 2
+        if (fstSize !in 12..0x4000000L) throw IOException("FST com tamanho estranho: $fstSize")
+        val fst = rvz.readData(part, fstOff, fstSize.toInt())
+
+        val found = HashMap<String, LongArray>()
+        collect(fst, found)
+        log("Arquivos no disco: ${found.size}")
+
+        for (w in wanted) {
+            val e = found[w.lowercase()]
+            if (e == null) {
+                log("NÃO ACHEI: $w")
+                continue
+            }
+            val off = e[0]
+            val len = e[1]
+            log("$w: $len bytes (offset 0x${off.toString(16)})")
+            zip.putNextEntry(ZipEntry(w))
+            var done = 0L
+            while (done < len) {
+                val n = minOf(1L shl 20, len - done).toInt()
+                zip.write(rvz.readData(part, off + done, n))
+                done += n
+            }
+            zip.closeEntry()
+            log("$w salvo")
+        }
+    }
+
+    private fun fstName(fst: ByteArray, names: Int, i: Int): String {
+        val e = i * 12
+        val off = ((fst[e + 1].toInt() and 0xFF) shl 16) or
+            ((fst[e + 2].toInt() and 0xFF) shl 8) or (fst[e + 3].toInt() and 0xFF)
+        var p = names + off
+        val s = p
+        while (p < fst.size && fst[p].toInt() != 0) p++
+        return String(fst, s, p - s, Charsets.UTF_8)
+    }
+
+    private fun collect(fst: ByteArray, out: HashMap<String, LongArray>) {
+        val total = u32(fst, 8).toInt()
+        val names = total * 12
+
+        fun walk(start: Int, end: Int, prefix: String) {
+            var i = start
+            while (i < end) {
+                val e = i * 12
+                val nm = fstName(fst, names, i)
+                if (fst[e].toInt() == 1) {
+                    val next = u32(fst, e + 8).toInt()
+                    walk(i + 1, next, "$prefix$nm/")
+                    i = next
+                } else {
+                    out[("$prefix$nm").lowercase()] = longArrayOf(u32(fst, e + 4) shl 2, u32(fst, e + 8))
+                    i++
+                }
+            }
+        }
+        walk(1, total, "")
+    }
+
     private fun put(zip: ZipOutputStream, name: String, data: ByteArray) {
         zip.putNextEntry(ZipEntry(name))
         zip.write(data)
@@ -387,11 +465,13 @@ class MainActivity : Activity() {
 
     private val reqGame = 1001
     private val reqSave = 1002
+    private val reqSaveElf = 1003
     private val prefs by lazy { getSharedPreferences("inazuma", MODE_PRIVATE) }
 
     private lateinit var gameStatus: TextView
     private lateinit var playButton: Button
     private lateinit var extractButton: Button
+    private lateinit var elfButton: Button
     private lateinit var logView: TextView
     private lateinit var logScroll: ScrollView
     private var gameUri: Uri? = null
@@ -435,7 +515,13 @@ class MainActivity : Activity() {
         extractButton = makeButton("EXTRAIR main.dol", "#43A047").apply {
             isEnabled = false
             alpha = 0.4f
-            setOnClickListener { chooseSaveLocation() }
+            setOnClickListener { chooseSaveLocation(reqSave, "inazuma_sistema.zip") }
+        }
+
+        elfButton = makeButton("EXTRAIR .elf e .dlf", "#8E24AA").apply {
+            isEnabled = false
+            alpha = 0.4f
+            setOnClickListener { chooseSaveLocation(reqSaveElf, "inazuma_elf.zip") }
         }
 
         playButton = makeButton("JOGAR", "#FFB300").apply {
@@ -468,6 +554,7 @@ class MainActivity : Activity() {
         root.addView(gameStatus)
         root.addView(pickButton, lp())
         root.addView(extractButton, lp())
+        root.addView(elfButton, lp())
         root.addView(playButton, lp())
         root.addView(
             logScroll,
@@ -495,13 +582,13 @@ class MainActivity : Activity() {
         startActivityForResult(intent, reqGame)
     }
 
-    private fun chooseSaveLocation() {
+    private fun chooseSaveLocation(code: Int, fileName: String) {
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "application/zip"
-            putExtra(Intent.EXTRA_TITLE, "inazuma_sistema.zip")
+            putExtra(Intent.EXTRA_TITLE, fileName)
         }
-        startActivityForResult(intent, reqSave)
+        startActivityForResult(intent, code)
     }
 
     @Deprecated("Deprecated in Java")
@@ -520,14 +607,14 @@ class MainActivity : Activity() {
                 prefs.edit().putString("game_uri", uri.toString()).apply()
                 setGame(uri)
             }
-            reqSave -> startExtraction(uri)
+            reqSave -> startExtraction(uri, false)
+            reqSaveElf -> startExtraction(uri, true)
         }
     }
 
-    private fun startExtraction(outUri: Uri) {
+    private fun startExtraction(outUri: Uri, onlyElf: Boolean) {
         val game = gameUri ?: return
-        extractButton.isEnabled = false
-        extractButton.alpha = 0.4f
+        setButtonsEnabled(false)
         logView.text = ""
         log("Iniciando extração...")
 
@@ -538,19 +625,29 @@ class MainActivity : Activity() {
                         val rvz = RvzReader(fis.channel)
                         rvz.open()
                         ZipOutputStream(contentResolver.openOutputStream(outUri)!!).use { zip ->
-                            Extractor.run(rvz, zip) { log(it) }
+                            if (onlyElf) {
+                                Extractor.runFiles(
+                                    rvz, zip, listOf("InazumaWii.elf", "InazumaWii.dlf")
+                                ) { log(it) }
+                            } else {
+                                Extractor.run(rvz, zip) { log(it) }
+                            }
                         }
                     }
                 }
-                log("PRONTO! Envie o arquivo inazuma_sistema.zip no chat.")
+                log("PRONTO! Envie o zip que você salvou no chat.")
             } catch (e: Throwable) {
                 log("ERRO: ${e.javaClass.simpleName}: ${e.message}")
             }
-            runOnUiThread {
-                extractButton.isEnabled = true
-                extractButton.alpha = 1f
-            }
+            runOnUiThread { setButtonsEnabled(true) }
         }.start()
+    }
+
+    private fun setButtonsEnabled(on: Boolean) {
+        for (b in listOf(extractButton, elfButton)) {
+            b.isEnabled = on
+            b.alpha = if (on) 1f else 0.4f
+        }
     }
 
     private fun log(msg: String) {
@@ -565,8 +662,7 @@ class MainActivity : Activity() {
         gameStatus.text = "Jogo: " + displayName(uri)
         playButton.isEnabled = true
         playButton.alpha = 1f
-        extractButton.isEnabled = true
-        extractButton.alpha = 1f
+        setButtonsEnabled(true)
     }
 
     private fun canRead(uri: Uri): Boolean = try {
