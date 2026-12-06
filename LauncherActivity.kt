@@ -1,8 +1,12 @@
 package org.dolphinemu.dolphinemu.ui.main
 
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
+import android.graphics.Outline
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
@@ -21,9 +25,11 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -53,6 +59,10 @@ class LauncherActivity : AppCompatActivity() {
     private val prefs by lazy { getSharedPreferences("inazuma", MODE_PRIVATE) }
 
     private lateinit var gameStatus: TextView
+    private lateinit var statusChip: TextView
+    private lateinit var coverView: ImageView
+    private var hasCover = false
+    private var playPulse: ObjectAnimator? = null
     private lateinit var playButton: Button
     private lateinit var settingsButton: Button
     private lateinit var homeView: View
@@ -81,7 +91,10 @@ class LauncherActivity : AppCompatActivity() {
         supportActionBar?.hide()
 
         val root = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#0B1220"))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#0B1220"), Color.parseColor("#14284F"), Color.parseColor("#0B1220"))
+            )
         }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
 
@@ -94,22 +107,41 @@ class LauncherActivity : AppCompatActivity() {
         side.addView(TextView(this).apply {
             text = "INAZUMA\nELEVEN"
             setTextColor(gold)
-            textSize = 26f
-            typeface = Typeface.DEFAULT_BOLD
+            textSize = 28f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
+            setShadowLayer(10f, 0f, 3f, Color.BLACK)
         })
         side.addView(TextView(this).apply {
             text = "GO STRIKERS 2013"
             setTextColor(Color.WHITE)
             textSize = 13f
-            setPadding(0, dp(4), 0, dp(16))
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
+            setPadding(0, dp(4), 0, dp(10))
         })
+
+        // capa do jogo (aparece depois de escolher o jogo)
+        val coverId = resources.getIdentifier("inazuma_capa", "drawable", packageName)
+        hasCover = coverId != 0
+        coverView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            visibility = View.GONE
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(12).toFloat())
+                }
+            }
+            clipToOutline = true
+            if (hasCover) setImageResource(coverId)
+        }
+        side.addView(coverView, LinearLayout.LayoutParams(-1, dp(112)).apply { bottomMargin = dp(14) })
+
         side.addView(
-            makeButton("ESCOLHER JOGO", "#1E88E5").apply {
+            fancyButton("ESCOLHER JOGO", "#2196F3", "#1565C0").apply {
                 setOnClickListener { pickGame.launch(arrayOf("*/*")) }
             },
             LinearLayout.LayoutParams(-1, dp(46))
         )
-        settingsButton = makeButton("CONFIGURAÇÕES", "#8E24AA").apply {
+        settingsButton = fancyButton("CONFIGURAÇÕES", "#AB47BC", "#6A1B9A").apply {
             setOnClickListener { if (settingsOpen) closeSettings() else openSettings() }
         }
         side.addView(settingsButton, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(10) })
@@ -122,24 +154,85 @@ class LauncherActivity : AppCompatActivity() {
         row.addView(View(this).apply { setBackgroundColor(gold) }, LinearLayout.LayoutParams(dp(3), -1))
 
         // ---------- área principal: início + configurações ----------
-        val home = LinearLayout(this).apply {
+        val homeCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(20), dp(24), dp(20))
+            setPadding(dp(28), dp(22), dp(28), dp(96))
         }
-        home.addView(TextView(this).apply {
-            text = "JOGO"
+        homeCol.addView(TextView(this).apply {
+            text = "JOGO SELECIONADO"
             setTextColor(Color.parseColor("#78909C"))
             textSize = 11f
+            letterSpacing = 0.15f
         })
         gameStatus = TextView(this).apply {
             text = "Nenhum jogo selecionado"
             setTextColor(Color.WHITE)
-            textSize = 16f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(4), 0, dp(12))
+            textSize = 20f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
+            setShadowLayer(8f, 0f, 2f, Color.BLACK)
+            setPadding(0, dp(4), 0, dp(6))
         }
-        home.addView(gameStatus)
-        homeView = home
+        homeCol.addView(gameStatus)
+        statusChip = TextView(this).apply {
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+        }
+        styleChip("● ESCOLHA O JOGO", "#90A4AE")
+        homeCol.addView(
+            statusChip,
+            LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(18) }
+        )
+
+        // cartão de comandos
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#B3101B33"))
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), Color.parseColor("#55FFB300"))
+            }
+        }
+        card.addView(TextView(this).apply {
+            text = "COMANDOS"
+            setTextColor(gold)
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.15f
+            setPadding(0, 0, 0, dp(6))
+        })
+        val moves = listOf(
+            "Analógico" to "mover o jogador",
+            "PASSE" to "passe no ataque, bloqueio na defesa",
+            "CHUTAR" to "chute no ataque, carrinho na defesa",
+            "HISSATSU" to "segure para carregar a técnica especial",
+            "CORRER" to "corre mais rápido (gasta energia)",
+            "C" to "troca de jogador na defesa",
+            "C+Z" to "modo especial (Fire / Keshin / Mixi Max)",
+            "Setas" to "fintas no ataque, pedir ajuda na defesa",
+            "Chacoalhar" to "dribles e roubos de bola"
+        )
+        for ((k, v) in moves) {
+            val r = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(3), 0, dp(3))
+            }
+            r.addView(TextView(this).apply {
+                text = k
+                setTextColor(gold)
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+            }, LinearLayout.LayoutParams(dp(100), -2))
+            r.addView(TextView(this).apply {
+                text = v
+                setTextColor(Color.WHITE)
+                textSize = 12f
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            card.addView(r)
+        }
+        homeCol.addView(card, LinearLayout.LayoutParams(-1, -2))
+        homeView = ScrollView(this).apply { addView(homeCol) }
 
         settingsCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -157,8 +250,8 @@ class LauncherActivity : AppCompatActivity() {
         root.addView(row, FrameLayout.LayoutParams(-1, -1))
 
         // ---------- JOGAR ----------
-        playButton = makeButton("JOGAR", "#FFB300").apply {
-            textSize = 22f
+        playButton = fancyButton("JOGAR", "#FFCA28", "#FF8F00", "#1B1200").apply {
+            textSize = 24f
             setOnClickListener { startGame() }
         }
         root.addView(
@@ -321,6 +414,13 @@ class LauncherActivity : AppCompatActivity() {
 
         renderHudMapping()
 
+        settingsCol.addView(
+            checkRow(
+                "Chacoalhar o celular = agitar o Wii Remote (dribles e roubos de bola)",
+                prefs.getBoolean("shake_phone", true)
+            ) { on -> prefs.edit().putBoolean("shake_phone", on).apply() }
+        )
+
         settingsCol.addView(label("Mapear botões do controle físico (Wii Remote 1)", 14f, Color.WHITE).apply {
             setPadding(0, dp(20), 0, dp(4))
         })
@@ -364,7 +464,13 @@ class LauncherActivity : AppCompatActivity() {
         settingsCol.addView(label("O que cada botão da tela faz no Wii", 14f, Color.WHITE).apply {
             setPadding(0, dp(20), 0, dp(4))
         })
-        settingsCol.addView(hint("Toque no botão da direita para trocar. Vale na próxima vez que abrir o jogo."))
+        settingsCol.addView(
+            hint(
+                "Padrão do jogo: PASSE = A (passe/bloqueio), CHUTAR = B (chute/carrinho), " +
+                    "HISSATSU = B (segure para carregar), CORRER = Z, C = trocar jogador, " +
+                    "C+Z = modo especial. Toque no botão da direita para trocar; vale na próxima vez que abrir o jogo."
+            )
+        )
         for ((hudKey, hudText) in InazumaMap.hudButtons) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -592,6 +698,20 @@ class LauncherActivity : AppCompatActivity() {
                 val group = controller.getGroup(g)
                 if (group.getGroupType() == ControlGroup.TYPE_ATTACHMENTS) {
                     group.getAttachmentSetting().setIntValue(1) // 1 = Nunchuk
+                } else if (group.getGroupType() == ControlGroup.TYPE_SHAKE) {
+                    // agitar o Wii Remote = chacoalhar o celular (sensor de movimento)
+                    val on = prefs.getBoolean("shake_phone", true)
+                    val dev = "Android/0/Device Sensors"
+                    val axes = listOf(
+                        "`$dev:Accel Right` | `$dev:Accel Left`",
+                        "`$dev:Accel Forward` | `$dev:Accel Backward`",
+                        "`$dev:Accel Up` | `$dev:Accel Down`"
+                    )
+                    for (c in 0 until minOf(3, group.getControlCount())) {
+                        val ref = group.getControl(c).getControlReference()
+                        ref.setExpression(if (on) axes[c] else "")
+                        controller.updateSingleControlReference(ref)
+                    }
                 }
             }
             MappingCommon.save()
@@ -603,12 +723,75 @@ class LauncherActivity : AppCompatActivity() {
     private fun setGame(uri: Uri) {
         gameUri = uri
         gameStatus.text = displayName(uri)
+        styleChip("● PRONTO PARA JOGAR", "#66BB6A")
+        if (hasCover) coverView.visibility = View.VISIBLE
         setPlayEnabled(true)
     }
 
     private fun setPlayEnabled(on: Boolean) {
         playButton.isEnabled = on
         playButton.alpha = if (on) 1f else 0.4f
+        playPulse?.cancel()
+        playPulse = null
+        playButton.scaleX = 1f
+        playButton.scaleY = 1f
+        if (on) {
+            playPulse = ObjectAnimator.ofPropertyValuesHolder(
+                playButton,
+                PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.05f),
+                PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.05f)
+            ).apply {
+                duration = 900
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                start()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        playPulse?.cancel()
+        super.onDestroy()
+    }
+
+    private fun styleChip(text: String, colorHex: String) {
+        val c = Color.parseColor(colorHex)
+        statusChip.text = text
+        statusChip.setTextColor(c)
+        statusChip.background = GradientDrawable().apply {
+            setColor((c and 0x00FFFFFF) or 0x22000000)
+            cornerRadius = dp(20).toFloat()
+            setStroke(dp(1), c)
+        }
+    }
+
+    private fun fancyButton(
+        label: String,
+        top: String,
+        bottom: String,
+        textColor: String = "#FFFFFF"
+    ) = Button(this).apply {
+        text = label
+        isAllCaps = true
+        setTextColor(Color.parseColor(textColor))
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
+        background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.parseColor(top), Color.parseColor(bottom))
+        ).apply {
+            cornerRadius = dp(14).toFloat()
+            setStroke(dp(2), Color.parseColor("#66FFFFFF"))
+        }
+        elevation = dp(6).toFloat()
+        stateListAnimator = null
+        setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(80).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+            }
+            false
+        }
     }
 
     private fun canRead(uri: Uri): Boolean = try {

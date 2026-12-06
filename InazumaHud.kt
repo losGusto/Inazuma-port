@@ -38,8 +38,8 @@ object InazumaMap {
     private fun default(key: String): String = when (key) {
         "PASSE" -> "A"
         "CHUTAR" -> "B"
-        "CORRER" -> "1"
-        "HISSATSU" -> "2"
+        "CORRER" -> "Z"
+        "HISSATSU" -> "B"
         "C" -> "C"
         "+" -> "+"
         "-" -> "-"
