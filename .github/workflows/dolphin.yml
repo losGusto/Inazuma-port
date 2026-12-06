@@ -106,6 +106,19 @@ jobs:
           EOF_PY
           D=dolphin/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/ui/main
           cp LauncherActivity.kt InazumaHud.kt $D/
+          IMG=""
+          for f in capa.jpg capa.jpeg capa.png; do
+            if [ -f "$f" ] && [ -z "$IMG" ]; then IMG="$f"; fi
+          done
+          if [ -z "$IMG" ]; then IMG=$(ls *.jpg *.jpeg *.png 2>/dev/null | head -n 1 || true); fi
+          if [ -n "$IMG" ]; then
+            R=dolphin/Source/Android/app/src/main/res/drawable-nodpi
+            mkdir -p "$R"
+            cp "$IMG" "$R/inazuma_capa.${IMG##*.}"
+            echo "Capa do jogo: $IMG"
+          else
+            echo "Sem capa (suba uma imagem .jpg ou .png na raiz do repositorio)"
+          fi
           python3 patch.py dolphin/Source/Android
 
       - name: Compilar o APK
