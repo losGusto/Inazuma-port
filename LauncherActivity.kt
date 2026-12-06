@@ -1,7 +1,14 @@
 package org.dolphinemu.dolphinemu.ui.main
 
+import android.content.Context
 import android.content.Intent
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -9,6 +16,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
+import android.util.AttributeSet
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -27,6 +35,7 @@ import androidx.appcompat.app.AppCompatActivity
 import org.dolphinemu.dolphinemu.activities.EmulationActivity
 import org.dolphinemu.dolphinemu.features.input.model.ControllerInterface
 import org.dolphinemu.dolphinemu.features.input.model.InputDetector
+import org.dolphinemu.dolphinemu.features.input.model.InputOverrider
 import org.dolphinemu.dolphinemu.features.input.model.MappingCommon
 import org.dolphinemu.dolphinemu.features.input.model.controlleremu.Control
 import org.dolphinemu.dolphinemu.features.input.model.controlleremu.ControlGroup
@@ -291,6 +300,8 @@ class LauncherActivity : AppCompatActivity() {
             hint("Para mudar a posição dos botões na tela, abra o menu durante o jogo e escolha \"Editar posição dos controles\".")
         )
 
+        renderHudMapping()
+
         settingsCol.addView(label("Mapear botões do controle físico (Wii Remote 1)", 14f, Color.WHITE).apply {
             setPadding(0, dp(20), 0, dp(4))
         })
@@ -328,6 +339,29 @@ class LauncherActivity : AppCompatActivity() {
         }
         // espaço no fim da lista
         settingsCol.addView(View(this), LinearLayout.LayoutParams(-1, dp(40)))
+    }
+
+    private fun renderHudMapping() {
+        settingsCol.addView(label("O que cada botão da tela faz no Wii", 14f, Color.WHITE).apply {
+            setPadding(0, dp(20), 0, dp(4))
+        })
+        settingsCol.addView(hint("Toque no botão da direita para trocar. Vale na próxima vez que abrir o jogo."))
+        for ((hudKey, hudText) in InazumaMap.hudButtons) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(4), 0, dp(4))
+            }
+            row.addView(label(hudText, 14f, Color.WHITE), LinearLayout.LayoutParams(0, -2, 1f))
+            val btn = makeButton(InazumaMap.current(this, hudKey), "#FFB300")
+            btn.setOnClickListener {
+                val next = InazumaMap.next(InazumaMap.current(this, hudKey))
+                InazumaMap.save(this, hudKey, next)
+                btn.text = next
+            }
+            row.addView(btn, LinearLayout.LayoutParams(dp(110), dp(38)))
+            settingsCol.addView(row)
+        }
     }
 
     private fun controlRow(controller: EmulatedController, control: Control): View {
@@ -468,7 +502,31 @@ class LauncherActivity : AppCompatActivity() {
 
     private fun startGame() {
         val uri = gameUri ?: return
-        EmulationActivity.launch(this, uri.toString(), false)
+        AfterDirectoryInitializationRunner().runWithLifecycle(this) {
+            prepareForPlay()
+            EmulationActivity.launch(this, uri.toString(), false)
+        }
+    }
+
+    /** Deixa o Wii Remote 1 com Nunchuk e liga a HUD na tela antes de abrir o jogo. */
+    private fun prepareForPlay() {
+        try {
+            IntSetting.MAIN_OVERLAY_WII_CONTROLLER.setInt(NativeConfig.LAYER_BASE, 4)
+            BooleanSetting.MAIN_SHOW_INPUT_OVERLAY.setBoolean(NativeConfig.LAYER_BASE, true)
+            IntSetting.WIIMOTE_1_SOURCE.setInt(NativeConfig.LAYER_BASE, 1)
+            NativeConfig.save(NativeConfig.LAYER_BASE)
+
+            val controller = EmulatedController.getWiimote(0)
+            for (g in 0 until controller.getGroupCount()) {
+                val group = controller.getGroup(g)
+                if (group.getGroupType() == ControlGroup.TYPE_ATTACHMENTS) {
+                    group.getAttachmentSetting().setIntValue(1) // 1 = Nunchuk
+                }
+            }
+            MappingCommon.save()
+        } catch (e: Throwable) {
+            toast("Não consegui preparar os controles: ${e.message}")
+        }
     }
 
     private fun setGame(uri: Uri) {
