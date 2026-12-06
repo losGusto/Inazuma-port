@@ -82,19 +82,19 @@ class InazumaHud @JvmOverloads constructor(context: Context, attrs: AttributeSet
 
     private val buttons = listOf(
         Btn("PASSE", 1087f, 503f, 75f, 0, 1),
-        Btn("CORRER", 1250f, 448f, 78f, 2, 1),
-        Btn("CHUTAR", 1054f, 665f, 68f, 1, 1),
-        Btn("HISSATSU", 1237f, 640f, 88f, 3, 1),
-        Btn("C", 387f, 385f, 45f, 0, 0),
-        Btn("C+Z", 443f, 475f, 46f, 0, 0),
-        Btn("+", 740f, 712f, 42f, 0, 2),
-        Btn("-", 852f, 712f, 42f, 0, 2)
+        Btn("CORRER", 1250f, 448f, 78f, 4, 1),
+        Btn("CHUTAR", 1238f, 645f, 92f, 2, 1),
+        Btn("HISSATSU", 1052f, 665f, 80f, 3, 1),
+        Btn("C", 387f, 385f, 48f, 0, 0),
+        Btn("C+Z", 443f, 475f, 49f, 0, 0),
+        Btn("+", 740f, 685f, 45f, 0, 2),
+        Btn("-", 852f, 685f, 45f, 0, 2)
     )
 
     // posições na imagem de referência (1376x768)
     private val stickX0 = 232f
-    private val stickY0 = 560f
-    private val stickR0 = 154f
+    private val stickY0 = 558f
+    private val stickR0 = 158f
     private val dpadX0 = 459f
     private val dpadY0 = 668f
     private val dpadHalf0 = 65f
@@ -285,16 +285,23 @@ class InazumaHud @JvmOverloads constructor(context: Context, attrs: AttributeSet
     override fun onDraw(canvas: Canvas) {
         val s = s()
         drawText(canvas, "MOVER", stickCx(), 458f * s, 35f * s, Paint.Align.CENTER)
-        drawText(canvas, "FINTAS", px(548f, 0), 692f * s, 31f * s, Paint.Align.LEFT)
         drawStick(canvas)
         drawDpad(canvas)
         for (b in buttons) drawButton(canvas, b)
     }
 
-    private fun drawText(canvas: Canvas, text: String, x: Float, y: Float, size: Float, align: Paint.Align) {
+    private fun drawText(
+        canvas: Canvas,
+        text: String,
+        x: Float,
+        y: Float,
+        size: Float,
+        align: Paint.Align,
+        color: Int = Color.WHITE
+    ) {
         paint.style = Paint.Style.FILL
         paint.shader = null
-        paint.color = Color.WHITE
+        paint.color = color
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
         paint.textSize = size
         paint.textAlign = align
@@ -313,8 +320,8 @@ class InazumaHud @JvmOverloads constructor(context: Context, attrs: AttributeSet
         paint.color = Color.parseColor("#661B5E8A")
         canvas.drawCircle(cx, cy, r, paint)
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 8f * s
-        paint.color = Color.parseColor("#29B6F6")
+        paint.strokeWidth = 10f * s
+        paint.color = Color.parseColor("#CFE3F0")
         canvas.drawCircle(cx, cy, r, paint)
         paint.strokeWidth = 4f * s
         paint.color = Color.parseColor("#5529B6F6")
@@ -402,10 +409,10 @@ class InazumaHud @JvmOverloads constructor(context: Context, attrs: AttributeSet
         if (glow != null) {
             paint.style = Paint.Style.FILL
             paint.shader = RadialGradient(
-                cx, cy, r * 1.45f,
+                cx, cy, r * 1.5f,
                 intArrayOf(glow, Color.TRANSPARENT), floatArrayOf(0.62f, 1f), Shader.TileMode.CLAMP
             )
-            canvas.drawCircle(cx, cy, r * 1.45f, paint)
+            canvas.drawCircle(cx, cy, r * 1.5f, paint)
             paint.shader = null
         }
 
@@ -414,7 +421,8 @@ class InazumaHud @JvmOverloads constructor(context: Context, attrs: AttributeSet
         when (b.style) {
             1 -> { fill = Color.parseColor("#EE3A3F45"); stroke = Color.parseColor("#CFD8DC") }
             2 -> { fill = Color.parseColor("#EE2B1A12"); stroke = Color.parseColor("#FF6D00") }
-            3 -> { fill = Color.parseColor("#EE0D2A4A"); stroke = Color.parseColor("#4DD0E1") }
+            3 -> { fill = Color.parseColor("#EE0D2A4A"); stroke = Color.parseColor("#B0BEC5") }
+            4 -> { fill = Color.parseColor("#EE0D1520"); stroke = Color.parseColor("#9C8A5A") }
             else -> { fill = Color.parseColor("#EE123A6B"); stroke = Color.parseColor("#4FC3F7") }
         }
         paint.style = Paint.Style.FILL
@@ -453,7 +461,10 @@ class InazumaHud @JvmOverloads constructor(context: Context, attrs: AttributeSet
             label.length <= 6 -> 0.42f
             else -> 0.32f
         }
-        drawText(canvas, label, cx, cy + r * factor * 0.35f, r * factor, Paint.Align.CENTER)
+        drawText(
+            canvas, label, cx, cy + r * factor * 0.35f, r * factor, Paint.Align.CENTER,
+            if (b.style == 2) Color.parseColor("#FFC107") else Color.WHITE
+        )
     }
 }
 

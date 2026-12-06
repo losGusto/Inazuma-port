@@ -234,6 +234,25 @@ class LauncherActivity : AppCompatActivity() {
     private fun renderGraphics() {
         settingsCol.addView(title("GRÁFICOS"))
 
+        settingsCol.addView(label("Perfil de desempenho", 14f, Color.WHITE))
+        settingsCol.addView(
+            optionRow(
+                listOf("Desempenho", "Equilibrado", "Qualidade"),
+                listOf(0, 1, 2),
+                prefs.getInt("perf_profile", -1)
+            ) { v ->
+                applyProfile(v)
+                renderSettings()
+            }
+        )
+        settingsCol.addView(
+            hint(
+                "Desempenho: 1x, sem neblina, ajustes rápidos (mais fluido). " +
+                    "Equilibrado: 2x (padrão). Qualidade: 3x, mais pesado. " +
+                    "Depois de escolher, você ainda pode mudar a resolução abaixo."
+            )
+        )
+
         settingsCol.addView(label("Resolução interna", 14f, Color.WHITE))
         settingsCol.addView(
             optionRow(
@@ -508,9 +527,61 @@ class LauncherActivity : AppCompatActivity() {
         }
     }
 
+    /** 0 = Desempenho, 1 = Equilibrado, 2 = Qualidade. */
+    private fun applyProfile(p: Int) {
+        val l = NativeConfig.LAYER_BASE
+        // comum a todos os perfis
+        BooleanSetting.MAIN_CPU_THREAD.setBoolean(l, true)
+        BooleanSetting.MAIN_FASTMEM.setBoolean(l, true)
+        BooleanSetting.MAIN_MMU.setBoolean(l, false)
+        BooleanSetting.MAIN_DSP_HLE.setBoolean(l, true)
+        BooleanSetting.GFX_ENABLE_VALIDATION_LAYER.setBoolean(l, false)
+        BooleanSetting.GFX_WAIT_FOR_SHADERS_BEFORE_STARTING.setBoolean(l, false)
+        BooleanSetting.GFX_FAST_DEPTH_CALC.setBoolean(l, true)
+        IntSetting.GFX_MSAA.setInt(l, 1)
+
+        when (p) {
+            0 -> {
+                IntSetting.GFX_EFB_SCALE.setInt(l, 1)
+                IntSetting.GFX_SHADER_COMPILATION_MODE.setInt(l, 3)
+                IntSetting.GFX_SAFE_TEXTURE_CACHE_COLOR_SAMPLES.setInt(l, 0)
+                BooleanSetting.GFX_DISABLE_FOG.setBoolean(l, true)
+                BooleanSetting.GFX_HACK_EFB_ACCESS_ENABLE.setBoolean(l, false)
+                BooleanSetting.GFX_ENABLE_PIXEL_LIGHTING.setBoolean(l, false)
+                BooleanSetting.GFX_HACK_VERTEX_ROUNDING.setBoolean(l, false)
+                BooleanSetting.MAIN_SYNC_GPU.setBoolean(l, false)
+            }
+
+            1 -> {
+                IntSetting.GFX_EFB_SCALE.setInt(l, 2)
+                IntSetting.GFX_SHADER_COMPILATION_MODE.setInt(l, 2)
+                IntSetting.GFX_SAFE_TEXTURE_CACHE_COLOR_SAMPLES.setInt(l, 128)
+                BooleanSetting.GFX_DISABLE_FOG.setBoolean(l, false)
+                BooleanSetting.GFX_HACK_EFB_ACCESS_ENABLE.setBoolean(l, true)
+                BooleanSetting.GFX_ENABLE_PIXEL_LIGHTING.setBoolean(l, false)
+                BooleanSetting.GFX_HACK_VERTEX_ROUNDING.setBoolean(l, false)
+                BooleanSetting.MAIN_SYNC_GPU.setBoolean(l, false)
+            }
+
+            else -> {
+                IntSetting.GFX_EFB_SCALE.setInt(l, 3)
+                IntSetting.GFX_SHADER_COMPILATION_MODE.setInt(l, 2)
+                IntSetting.GFX_SAFE_TEXTURE_CACHE_COLOR_SAMPLES.setInt(l, 512)
+                BooleanSetting.GFX_DISABLE_FOG.setBoolean(l, false)
+                BooleanSetting.GFX_HACK_EFB_ACCESS_ENABLE.setBoolean(l, true)
+                BooleanSetting.GFX_ENABLE_PIXEL_LIGHTING.setBoolean(l, false)
+                BooleanSetting.GFX_HACK_VERTEX_ROUNDING.setBoolean(l, false)
+                BooleanSetting.MAIN_SYNC_GPU.setBoolean(l, false)
+            }
+        }
+        NativeConfig.save(l)
+        prefs.edit().putInt("perf_profile", p).apply()
+    }
+
     /** Deixa o Wii Remote 1 com Nunchuk e liga a HUD na tela antes de abrir o jogo. */
     private fun prepareForPlay() {
         try {
+            if (!prefs.contains("perf_profile")) applyProfile(1)
             IntSetting.MAIN_OVERLAY_WII_CONTROLLER.setInt(NativeConfig.LAYER_BASE, 4)
             BooleanSetting.MAIN_SHOW_INPUT_OVERLAY.setBoolean(NativeConfig.LAYER_BASE, true)
             IntSetting.WIIMOTE_1_SOURCE.setInt(NativeConfig.LAYER_BASE, 1)
