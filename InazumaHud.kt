@@ -28,7 +28,9 @@ object InazumaMap {
         "CORRER" to "CORRER",
         "HISSATSU" to "HISSATSU",
         "C" to "C",
-        "C+Z" to "C+Z"
+        "C+Z" to "C+Z",
+        "+" to "+",
+        "-" to "-"
     )
 
     val options = listOf("A", "B", "1", "2", "+", "-", "Home", "C", "Z", "C+Z")
@@ -39,6 +41,8 @@ object InazumaMap {
         "CORRER" -> "1"
         "HISSATSU" -> "2"
         "C" -> "C"
+        "+" -> "+"
+        "-" -> "-"
         else -> "C+Z"
     }
 
@@ -74,24 +78,26 @@ object InazumaMap {
 class InazumaHud @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) :
     View(context, attrs) {
 
-    private class Btn(val key: String, val x: Float, val y: Float, val r: Float, val style: Int, val left: Boolean)
+    private class Btn(val key: String, val x: Float, val y: Float, val r: Float, val style: Int, val anchor: Int)
 
     private val buttons = listOf(
-        Btn("PASSE", 808f, 375f, 55f, 0, false),
-        Btn("CORRER", 928f, 332f, 58f, 2, false),
-        Btn("CHUTAR", 785f, 495f, 50f, 1, false),
-        Btn("HISSATSU", 918f, 478f, 62f, 3, false),
-        Btn("C", 330f, 355f, 35f, 0, true),
-        Btn("C+Z", 395f, 410f, 33f, 0, true)
+        Btn("PASSE", 1087f, 503f, 75f, 0, 1),
+        Btn("CORRER", 1250f, 448f, 78f, 2, 1),
+        Btn("CHUTAR", 1054f, 665f, 68f, 1, 1),
+        Btn("HISSATSU", 1237f, 640f, 88f, 3, 1),
+        Btn("C", 387f, 385f, 45f, 0, 0),
+        Btn("C+Z", 443f, 475f, 46f, 0, 0),
+        Btn("+", 740f, 712f, 42f, 0, 2),
+        Btn("-", 852f, 712f, 42f, 0, 2)
     )
 
-    // posições na imagem de referência (1024x572)
-    private val stickX0 = 165f
-    private val stickY0 = 415f
-    private val stickR0 = 110f
-    private val dpadX0 = 342f
-    private val dpadY0 = 497f
-    private val dpadHalf0 = 50f
+    // posições na imagem de referência (1376x768)
+    private val stickX0 = 232f
+    private val stickY0 = 560f
+    private val stickR0 = 154f
+    private val dpadX0 = 459f
+    private val dpadY0 = 668f
+    private val dpadHalf0 = 65f
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
@@ -132,15 +138,19 @@ class InazumaHud @JvmOverloads constructor(context: Context, attrs: AttributeSet
 
     // ---------- geometria ----------
 
-    private fun s() = height / 572f
-    private fun px(x: Float, left: Boolean) = if (left) x * s() else width - (1024f - x) * s()
-    private fun btnX(b: Btn) = px(b.x, b.left)
+    private fun s() = height / 768f
+    private fun px(x: Float, anchor: Int): Float = when (anchor) {
+        0 -> x * s()
+        1 -> width - (1376f - x) * s()
+        else -> width / 2f + (x - 688f) * s()
+    }
+    private fun btnX(b: Btn) = px(b.x, b.anchor)
     private fun btnY(b: Btn) = b.y * s()
     private fun btnR(b: Btn) = b.r * s() * controlScale
-    private fun stickCx() = px(stickX0, true)
+    private fun stickCx() = px(stickX0, 0)
     private fun stickCy() = stickY0 * s()
     private fun stickR() = stickR0 * s() * controlScale
-    private fun dpadCx() = px(dpadX0, true)
+    private fun dpadCx() = px(dpadX0, 0)
     private fun dpadCy() = dpadY0 * s()
     private fun dpadHalf() = dpadHalf0 * s() * controlScale
 
@@ -274,8 +284,8 @@ class InazumaHud @JvmOverloads constructor(context: Context, attrs: AttributeSet
 
     override fun onDraw(canvas: Canvas) {
         val s = s()
-        drawText(canvas, "MOVER", stickCx(), 273f * s, 26f * s, Paint.Align.CENTER)
-        drawText(canvas, "FINTAS", px(408f, true), 513f * s, 22f * s, Paint.Align.LEFT)
+        drawText(canvas, "MOVER", stickCx(), 458f * s, 35f * s, Paint.Align.CENTER)
+        drawText(canvas, "FINTAS", px(548f, 0), 692f * s, 31f * s, Paint.Align.LEFT)
         drawStick(canvas)
         drawDpad(canvas)
         for (b in buttons) drawButton(canvas, b)
@@ -300,13 +310,13 @@ class InazumaHud @JvmOverloads constructor(context: Context, attrs: AttributeSet
         val r = stickR()
         paint.shader = null
         paint.style = Paint.Style.FILL
-        paint.color = Color.parseColor("#990F2F57")
+        paint.color = Color.parseColor("#661B5E8A")
         canvas.drawCircle(cx, cy, r, paint)
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 6f * s
+        paint.strokeWidth = 8f * s
         paint.color = Color.parseColor("#29B6F6")
         canvas.drawCircle(cx, cy, r, paint)
-        paint.strokeWidth = 3f * s
+        paint.strokeWidth = 4f * s
         paint.color = Color.parseColor("#5529B6F6")
         canvas.drawCircle(cx, cy, r * 0.78f, paint)
 
@@ -325,7 +335,7 @@ class InazumaHud @JvmOverloads constructor(context: Context, attrs: AttributeSet
         paint.color = Color.parseColor("#1565C0")
         canvas.drawCircle(kx, ky, r * 0.5f, paint)
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 4f * s
+        paint.strokeWidth = 5f * s
         paint.color = Color.parseColor("#81D4FA")
         canvas.drawCircle(kx, ky, r * 0.5f, paint)
     }
@@ -357,11 +367,11 @@ class InazumaHud @JvmOverloads constructor(context: Context, attrs: AttributeSet
         for (rc in rects) {
             paint.style = Paint.Style.FILL
             paint.color = Color.parseColor("#B01B3A5C")
-            canvas.drawRoundRect(rc, 8f * s, 8f * s, paint)
+            canvas.drawRoundRect(rc, 10f * s, 10f * s, paint)
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 3f * s
+            paint.strokeWidth = 4f * s
             paint.color = Color.parseColor("#4FC3F7")
-            canvas.drawRoundRect(rc, 8f * s, 8f * s, paint)
+            canvas.drawRoundRect(rc, 10f * s, 10f * s, paint)
         }
         paint.style = Paint.Style.FILL
         val a = h * 0.16f
@@ -426,7 +436,7 @@ class InazumaHud @JvmOverloads constructor(context: Context, attrs: AttributeSet
         }
 
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 5f * s
+        paint.strokeWidth = 7f * s
         paint.color = stroke
         canvas.drawCircle(cx, cy, r, paint)
 
