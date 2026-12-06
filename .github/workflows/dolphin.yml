@@ -10,13 +10,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Conferir LauncherActivity.kt
+      - name: Conferir os arquivos .kt
         run: |
-          test -f LauncherActivity.kt || { echo "ERRO: LauncherActivity.kt nao esta na raiz do repositorio"; exit 1; }
-          if [ "$(tail -n 1 LauncherActivity.kt)" != "// FIM" ]; then
-            echo "ERRO: LauncherActivity.kt foi colado cortado (faltou o final)"
-            exit 1
-          fi
+          for f in LauncherActivity.kt InazumaHud.kt; do
+            test -f "$f" || { echo "ERRO: $f nao esta na raiz do repositorio"; exit 1; }
+            if [ "$(tail -n 1 "$f")" != "// FIM" ]; then
+              echo "ERRO: $f foi colado cortado (faltou o final)"
+              exit 1
+            fi
+          done
 
       - name: Liberar espaco em disco
         run: |
@@ -44,7 +46,7 @@ jobs:
           yes | "$SM" --licenses > /dev/null || true
           "$SM" "ndk;$NDK" "platforms;android-$SDKV" || true
 
-      - name: Aplicar o launcher do Inazuma
+      - name: Aplicar o launcher e a HUD do Inazuma
         run: |
           cat > patch.py <<'EOF_PY'
           import re, sys
@@ -83,10 +85,27 @@ jobs:
           g = g.replace('"Dolphin Debug"', '"Inazuma Strikers"')
           g = g.replace('listOf("arm64-v8a", "x86_64")', 'listOf("arm64-v8a")')
           open(gp, 'w', encoding='utf-8').write(g)
+          # 4) layout do jogo: esconder o overlay do Dolphin e por a HUD do Inazuma por cima
+          lp = root + '/app/src/main/res/layout/fragment_emulation.xml'
+          x = open(lp, encoding='utf-8').read()
+          pat2 = re.compile(r'(<org\.dolphinemu\.dolphinemu\.overlay\.InputOverlay\s+android:id="@\+id/surface_input_overlay")')
+          x, n2 = pat2.subn(r'\1\n        android:visibility="invisible"', x, count=1)
+          assert n2 == 1, 'nao achei o InputOverlay no layout'
+          old_btn = '<Button\n        android:id="@+id/done_control_config"'
+          assert old_btn in x, 'nao achei o botao done no layout'
+          hud = '''<org.dolphinemu.dolphinemu.ui.main.InazumaHud
+                  android:id="@+id/inazuma_hud"
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent" />
+
+              <Button
+                  android:id="@+id/done_control_config"'''
+          x = x.replace(old_btn, hud, 1)
+          open(lp, 'w', encoding='utf-8').write(x)
           print('patch ok')
           EOF_PY
           D=dolphin/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/ui/main
-          cp LauncherActivity.kt $D/LauncherActivity.kt
+          cp LauncherActivity.kt InazumaHud.kt $D/
           python3 patch.py dolphin/Source/Android
 
       - name: Compilar o APK
