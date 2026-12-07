@@ -10,10 +10,14 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.util.AttributeSet
+import android.os.Handler
+import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import org.dolphinemu.dolphinemu.features.input.model.InputOverrider
 import org.dolphinemu.dolphinemu.features.settings.model.IntSetting
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 // ---------------------------------------------------------------------------
 // HUD de controles na tela (estilo do jogo para celular)
@@ -26,8 +30,7 @@ object InazumaMap {
         "PASSE" to "PASSE",
         "CHUTAR" to "CHUTAR",
         "CORRER" to "CORRER",
-        "HISSATSU" to "HISSATSU",
-        "C" to "C",
+        "TROCAR" to "TROCAR",
         "C+Z" to "C+Z",
         "+" to "+",
         "-" to "-"
@@ -39,8 +42,7 @@ object InazumaMap {
         "PASSE" -> "A"
         "CHUTAR" -> "B"
         "CORRER" -> "Z"
-        "HISSATSU" -> "B"
-        "C" -> "C"
+        "TROCAR" -> "C"
         "+" -> "+"
         "-" -> "-"
         else -> "C+Z"
@@ -84,8 +86,7 @@ class InazumaHud @JvmOverloads constructor(context: Context, attrs: AttributeSet
         Btn("PASSE", 1087f, 503f, 75f, 0, 1),
         Btn("CORRER", 1250f, 448f, 78f, 4, 1),
         Btn("CHUTAR", 1238f, 645f, 92f, 2, 1),
-        Btn("HISSATSU", 1052f, 665f, 80f, 3, 1),
-        Btn("C", 387f, 385f, 48f, 0, 0),
+        Btn("TROCAR", 1052f, 665f, 80f, 5, 1),
         Btn("C+Z", 443f, 475f, 49f, 0, 0),
         Btn("+", 740f, 685f, 45f, 0, 2),
         Btn("-", 852f, 685f, 45f, 0, 2)
@@ -114,6 +115,27 @@ class InazumaHud @JvmOverloads constructor(context: Context, attrs: AttributeSet
     private var dpadRight = false
     private val pressedKeys = HashSet<String>()
     private val sent = HashMap<Int, Double>()
+
+    // minimapa (posições lidas da memória do jogo)
+    private val mmHandler = Handler(Looper.getMainLooper())
+    private val mmBuffer = ByteArray(MM_LEN)
+    private val mmX = FloatArray(22)
+    private val mmY = FloatArray(22)
+    private val mmBlue = BooleanArray(22)
+    private var mmBallX = 0f
+    private var mmBallY = 0f
+    private var mmValid = false
+    private var mmEnabled = true
+    private var mmSwap = false
+    private var mmRunning = false
+    private val mmTick = object : Runnable {
+        override fun run() {
+            if (!mmRunning) return
+            readMinimap()
+            invalidate()
+            mmHandler.postDelayed(this, 66)
+        }
+    }
     private val targets = HashMap<String, IntArray>()
 
     init {
@@ -125,10 +147,104 @@ class InazumaHud @JvmOverloads constructor(context: Context, attrs: AttributeSet
         } catch (_: Throwable) {
         }
         for (b in buttons) targets[b.key] = InazumaMap.idsFor(InazumaMap.current(context, b.key))
+        val p = context.getSharedPreferences("inazuma", Context.MODE_PRIVATE)
+        mmEnabled = p.getBoolean("minimap", true)
+        mmSwap = p.getBoolean("minimap_swap", false)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (mmEnabled && !mmRunning) {
+            mmRunning = true
+            mmHandler.post(mmTick)
+        }
+    }
+
+    private fun f(bb: ByteBuffer, i: Int): Float = bb.getFloat(i)
+
+    /** Lê as posições dos 22 jogadores e da bola direto da memória do jogo. */
+    private fun readMinimap() {
+        mmValid = false
+        try {
+            if (!InazumaMemory.read(MM_ADDR, mmBuffer)) return
+        } catch (_: Throwable) {
+            return
+        }
+        val bb = ByteBuffer.wrap(mmBuffer).order(ByteOrder.BIG_ENDIAN)
+        var good = 0
+        for (i in 0 until 22) {
+            val base = 0x100 + i * 0x100
+            val x = f(bb, base + 0xC)
+            val y = f(bb, base + 0x8)
+            val flags = bb.getShort(base + 0x36).toInt() and 0xFFFF
+            mmX[i] = x
+            mmY[i] = y
+            val team = (flags and 0x20) != 0
+            mmBlue[i] = if (mmSwap) !team else team
+            if (!x.isNaN() && !y.isNaN() && Math.abs(x) < 80f && Math.abs(y) < 60f) good++
+        }
+        mmBallX = f(bb, 0xC)
+        mmBallY = f(bb, 0x8)
+        mmValid = good >= 18
+    }
+
+    private fun drawMinimap(canvas: Canvas) {
+        if (!mmEnabled || !mmValid) return
+        val s = s()
+        val w = 300f * s
+        val hh = w * (2f * 34.5f) / (2f * 49f)
+        val cx = width / 2f
+        val top = 14f * s
+        val rc = RectF(cx - w / 2, top, cx + w / 2, top + hh)
+
+        paint.shader = null
+        paint.style = Paint.Style.FILL
+        paint.color = Color.parseColor("#661B8A3A")
+        canvas.drawRoundRect(rc, 8f * s, 8f * s, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2f * s
+        paint.color = Color.parseColor("#CCFFFFFF")
+        canvas.drawRoundRect(rc, 8f * s, 8f * s, paint)
+        canvas.drawLine(cx, rc.top, cx, rc.bottom, paint)
+        canvas.drawCircle(cx, rc.centerY(), hh * 0.17f, paint)
+        // áreas dos gols
+        val bw = w * 0.15f
+        val bh = hh * 0.5f
+        canvas.drawRect(rc.left, rc.centerY() - bh / 2, rc.left + bw, rc.centerY() + bh / 2, paint)
+        canvas.drawRect(rc.right - bw, rc.centerY() - bh / 2, rc.right, rc.centerY() + bh / 2, paint)
+
+        val dot = 7f * s
+        for (i in 0 until 22) {
+            val x = mmX[i]
+            val y = mmY[i]
+            if (x.isNaN() || y.isNaN()) continue
+            val sx = cx + (x / 49f).coerceIn(-1f, 1f) * (w / 2)
+            val sy = rc.centerY() + (y / 34.5f).coerceIn(-1f, 1f) * (hh / 2)
+            paint.style = Paint.Style.FILL
+            paint.color = if (mmBlue[i]) Color.parseColor("#2979FF") else Color.parseColor("#F44336")
+            canvas.drawCircle(sx, sy, dot, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1.5f * s
+            paint.color = Color.WHITE
+            canvas.drawCircle(sx, sy, dot, paint)
+        }
+        if (!mmBallX.isNaN() && !mmBallY.isNaN()) {
+            val bx = cx + (mmBallX / 49f).coerceIn(-1f, 1f) * (w / 2)
+            val by = rc.centerY() + (mmBallY / 34.5f).coerceIn(-1f, 1f) * (hh / 2)
+            paint.style = Paint.Style.FILL
+            paint.color = Color.WHITE
+            canvas.drawCircle(bx, by, dot * 0.6f, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1.5f * s
+            paint.color = Color.BLACK
+            canvas.drawCircle(bx, by, dot * 0.6f, paint)
+        }
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        mmRunning = false
+        mmHandler.removeCallbacks(mmTick)
         pointerTarget.clear()
         stickX = 0f; stickY = 0f
         dpadUp = false; dpadDown = false; dpadLeft = false; dpadRight = false
@@ -285,6 +401,7 @@ class InazumaHud @JvmOverloads constructor(context: Context, attrs: AttributeSet
     override fun onDraw(canvas: Canvas) {
         val s = s()
         drawText(canvas, "MOVER", stickCx(), 458f * s, 35f * s, Paint.Align.CENTER)
+        drawMinimap(canvas)
         drawStick(canvas)
         drawDpad(canvas)
         for (b in buttons) drawButton(canvas, b)
@@ -402,7 +519,7 @@ class InazumaHud @JvmOverloads constructor(context: Context, attrs: AttributeSet
         // brilho de fundo
         val glow: Int? = when (b.style) {
             2 -> Color.parseColor("#FF6D00")
-            3 -> Color.parseColor("#40C4FF")
+            3, 5 -> Color.parseColor("#40C4FF")
             0 -> if (pressed) Color.parseColor("#4FC3F7") else null
             else -> null
         }
@@ -423,11 +540,24 @@ class InazumaHud @JvmOverloads constructor(context: Context, attrs: AttributeSet
             2 -> { fill = Color.parseColor("#EE2B1A12"); stroke = Color.parseColor("#FF6D00") }
             3 -> { fill = Color.parseColor("#EE0D2A4A"); stroke = Color.parseColor("#B0BEC5") }
             4 -> { fill = Color.parseColor("#EE0D1520"); stroke = Color.parseColor("#9C8A5A") }
+            5 -> { fill = Color.parseColor("#EE16324F"); stroke = Color.parseColor("#B0BEC5") }
             else -> { fill = Color.parseColor("#EE123A6B"); stroke = Color.parseColor("#4FC3F7") }
         }
         paint.style = Paint.Style.FILL
         paint.color = fill
         canvas.drawCircle(cx, cy, r, paint)
+
+        if (b.style == 5) {
+            // duas setas circulares
+            val rc = RectF(cx - r * 0.62f, cy - r * 0.62f, cx + r * 0.62f, cy + r * 0.62f)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = r * 0.13f
+            paint.strokeCap = Paint.Cap.ROUND
+            paint.color = Color.parseColor("#7781D4FA")
+            canvas.drawArc(rc, 200f, 125f, false, paint)
+            canvas.drawArc(rc, 20f, 125f, false, paint)
+            paint.strokeCap = Paint.Cap.BUTT
+        }
 
         if (b.style == 3) {
             // raio
@@ -466,6 +596,16 @@ class InazumaHud @JvmOverloads constructor(context: Context, attrs: AttributeSet
             if (b.style == 2) Color.parseColor("#FFC107") else Color.WHITE
         )
     }
+}
+
+// endereço (na memória do Wii) do vetor de personagens: bola + 22 jogadores, 0x100 bytes cada
+private const val MM_ADDR = 0x8051F6A8.toInt()
+private const val MM_LEN = 0x1700
+
+/** Lê a memória do jogo (função nativa criada no build do Dolphin). */
+object InazumaMemory {
+    @JvmStatic
+    external fun read(address: Int, out: ByteArray): Boolean
 }
 
 // FIM

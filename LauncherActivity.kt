@@ -205,10 +205,9 @@ class LauncherActivity : AppCompatActivity() {
         val moves = listOf(
             "Analógico" to "mover o jogador",
             "PASSE" to "passe no ataque, bloqueio na defesa",
-            "CHUTAR" to "chute no ataque, carrinho na defesa",
-            "HISSATSU" to "segure para carregar a técnica especial",
+            "CHUTAR" to "chute/carrinho — segure para carregar o hissatsu",
             "CORRER" to "corre mais rápido (gasta energia)",
-            "C" to "troca de jogador na defesa",
+            "TROCAR" to "troca de jogador na defesa (botão C)",
             "C+Z" to "modo especial (Fire / Keshin / Mixi Max)",
             "Setas" to "fintas no ataque, pedir ajuda na defesa",
             "Chacoalhar" to "dribles e roubos de bola"
@@ -420,6 +419,16 @@ class LauncherActivity : AppCompatActivity() {
                 prefs.getBoolean("shake_phone", true)
             ) { on -> prefs.edit().putBoolean("shake_phone", on).apply() }
         )
+        settingsCol.addView(
+            checkRow("Minimapa na tela (jogadores azuis e vermelhos)", prefs.getBoolean("minimap", true)) { on ->
+                prefs.edit().putBoolean("minimap", on).apply()
+            }
+        )
+        settingsCol.addView(
+            checkRow("Inverter as cores do minimapa", prefs.getBoolean("minimap_swap", false)) { on ->
+                prefs.edit().putBoolean("minimap_swap", on).apply()
+            }
+        )
 
         settingsCol.addView(label("Mapear botões do controle físico (Wii Remote 1)", 14f, Color.WHITE).apply {
             setPadding(0, dp(20), 0, dp(4))
@@ -466,9 +475,9 @@ class LauncherActivity : AppCompatActivity() {
         })
         settingsCol.addView(
             hint(
-                "Padrão do jogo: PASSE = A (passe/bloqueio), CHUTAR = B (chute/carrinho), " +
-                    "HISSATSU = B (segure para carregar), CORRER = Z, C = trocar jogador, " +
-                    "C+Z = modo especial. Toque no botão da direita para trocar; vale na próxima vez que abrir o jogo."
+                "Padrão do jogo: PASSE = A (passe/bloqueio), CHUTAR = B (chute/carrinho; segure para " +
+                    "carregar o hissatsu), CORRER = Z, TROCAR = C, C+Z = modo especial. " +
+                    "Toque no botão da direita para trocar; vale na próxima vez que abrir o jogo."
             )
         )
         for ((hudKey, hudText) in InazumaMap.hudButtons) {
