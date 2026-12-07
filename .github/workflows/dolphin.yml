@@ -102,6 +102,38 @@ jobs:
                   android:id="@+id/done_control_config"'''
           x = x.replace(old_btn, hud, 1)
           open(lp, 'w', encoding='utf-8').write(x)
+          # 5) leitura da memoria do jogo (para o minimapa): funcao JNI nova
+          CPP = r"""#include <jni.h>
+
+          #include "Common/CommonTypes.h"
+          #include "Core/HW/Memmap.h"
+          #include "Core/System.h"
+
+          // Copia um trecho da RAM do Wii (MEM1) para um byte[] do Java. Retorna false se nao der.
+          extern "C" JNIEXPORT jboolean JNICALL
+          Java_org_dolphinemu_dolphinemu_ui_main_InazumaMemory_read(JNIEnv* env, jclass, jint address,
+                                                                   jbyteArray out)
+          {
+            auto& memory = Core::System::GetInstance().GetMemory();
+            u8* ram = memory.GetRAM();
+            if (ram == nullptr || out == nullptr)
+              return JNI_FALSE;
+
+            const jsize len = env->GetArrayLength(out);
+            const u32 phys = static_cast<u32>(address) & 0x3FFFFFFF;
+            if (phys >= 0x01800000u || static_cast<u64>(phys) + static_cast<u64>(len) > 0x01800000u)
+              return JNI_FALSE;
+
+            env->SetByteArrayRegion(out, 0, len, reinterpret_cast<const jbyte*>(ram + phys));
+            return JNI_TRUE;
+          }
+          """
+          open(root + '/jni/InazumaMemory.cpp', 'w', encoding='utf-8').write(CPP)
+          cp = root + '/jni/CMakeLists.txt'
+          c = open(cp, encoding='utf-8').read()
+          assert '  ActivityTracker.cpp\n' in c, 'nao achei ActivityTracker.cpp no CMake'
+          c = c.replace('  ActivityTracker.cpp\n', '  ActivityTracker.cpp\n  InazumaMemory.cpp\n', 1)
+          open(cp, 'w', encoding='utf-8').write(c)
           print('patch ok')
           EOF_PY
           D=dolphin/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/ui/main
